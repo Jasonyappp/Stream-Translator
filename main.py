@@ -1,16 +1,39 @@
 """Stream Translator 启动入口。
 
-    python main.py                 正常启动
+    python main.py                 正常启动（带黑色控制台窗口）
+    pythonw main.py                无窗口启动（start_no_console.bat 用的就是这个）
     python main.py --list-devices  列出可以录制的声音设备
     python main.py --device 12     指定录制某个设备（编号来自 --list-devices）
     python main.py --test          不开字幕窗，只测试 API Key 能不能用
 """
 import argparse
 import sys
+from pathlib import Path
 
-import numpy as np
+# 用 pythonw 无窗口启动时没有控制台：把输出写进日志文件，出错时弹窗提示
+WINDOWLESS = sys.stdout is None
+LOG_PATH = Path(__file__).resolve().parent / "stream_translator.log"
+if WINDOWLESS:
+    _log = open(LOG_PATH, "w", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stderr = _log
 
-from stream_translator.config import Config
+import numpy as np  # noqa: E402
+
+from stream_translator.config import Config  # noqa: E402
+
+
+def fatal(message: str):
+    """打印错误并退出；无窗口模式下改用弹窗显示。"""
+    print(message)
+    if WINDOWLESS:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror("Stream Translator", message)
+        root.destroy()
+    sys.exit(1)
 
 
 def cmd_list_devices():
@@ -52,11 +75,9 @@ def main():
     cfg = Config()
     problems = cfg.check()
     if problems:
-        print("配置有问题，请打开 .env 文件修改：")
-        for p in problems:
-            print("  - " + p)
-        print("\n（第一次用？把 .env.example 复制一份改名为 .env，再填入 API Key）")
-        sys.exit(1)
+        fatal("配置有问题，请打开 .env 文件修改：\n"
+              + "\n".join("  - " + p for p in problems)
+              + "\n\n（第一次用？把 .env.example 复制一份改名为 .env，再填入 API Key）")
 
     if args.test:
         cmd_test(cfg)
@@ -70,7 +91,10 @@ def main():
     from stream_translator.translator import Translator
 
     print(f"加载语音识别（{cfg.asr_backend}）……")
-    asr = build_asr(cfg)
+    try:
+        asr = build_asr(cfg)
+    except Exception as e:
+        fatal(f"语音识别加载失败：{e}")
     translator = Translator(cfg.translate_base_url, cfg.translate_api_key, cfg.translate_models,
                             cfg.source_lang, cfg.target_lang)
 
@@ -91,10 +115,9 @@ def main():
     try:
         capture.start()
     except Exception as e:
-        print(f"无法录制电脑声音：{e}")
-        print("试试 python main.py --list-devices 看看有哪些设备，再用 --device 编号 指定。")
         overlay.root.destroy()
-        sys.exit(1)
+        fatal(f"无法录制电脑声音：{e}\n\n"
+              "试试 start.bat --list-devices 看看有哪些设备，再用 --device 编号 指定。")
     print(f"正在录制：{capture.device_name}")
     if getattr(asr, "device", None):
         print(f"本地识别运行在：{asr.device}")
