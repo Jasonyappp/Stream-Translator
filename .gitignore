@@ -1,0 +1,12 @@
+# 密钥
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 本地模型缓存、日志
+models/
+*.log
