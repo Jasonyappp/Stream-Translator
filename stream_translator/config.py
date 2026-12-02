@@ -38,6 +38,10 @@ class Config:
 
     # ---- 本地识别（ASR_BACKEND=local 时用）----
     local_model: str = field(default_factory=lambda: _get("LOCAL_MODEL", "small"))
+    # 本地识别时两次识别+翻译之间最少间隔几秒（翻译免费额度每分钟 30 次）
+    local_min_interval: float = field(
+        default_factory=lambda: float(_get("LOCAL_MIN_INTERVAL", "2"))
+    )
     local_device: str = field(default_factory=lambda: _get("LOCAL_DEVICE", "cpu"))  # cpu / cuda / auto
 
     # ---- 翻译 ----

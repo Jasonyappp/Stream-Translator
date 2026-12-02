@@ -17,6 +17,13 @@ def google_code(target_lang: str) -> str:
     return {"英语": "en", "日语": "ja", "韩语": "ko"}.get(target_lang, target_lang)
 
 
+def _retry_after(e) -> float:
+    try:
+        return min(float(e.response.headers.get("retry-after")), 3600.0)
+    except Exception:
+        return 0.0
+
+
 def strip_reasoning(text: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     return text.strip().strip('"“”「」')
@@ -83,8 +90,8 @@ class Translator:
                     return out
             except Exception as e:
                 status = getattr(e, "status_code", None)
-                # 429 = 额度/频率用完；冷却一段时间后再试这个模型
-                self.cooldown[model] = now + (300 if status == 429 else 30)
+                # 429 = 额度/频率用完：按服务器给的等待时间冷却，没给就等 60 秒
+                self.cooldown[model] = now + (_retry_after(e) or 60 if status == 429 else 30)
                 errors.append(f"{model}: {status or type(e).__name__}")
         # 保底：所有大模型额度都用完时，用免费的谷歌翻译（质量一般，但不限次数）
         try:

@@ -1,7 +1,10 @@
 """语音识别：云端 Groq Whisper，或本地 faster-whisper。"""
 import io
+import os
 import re
+import sys
 import wave
+from pathlib import Path
 
 import numpy as np
 
@@ -67,31 +70,72 @@ class GroqASR:
         return clean_text(getattr(result, "text", ""))
 
 
+MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+
+
+def add_cuda_dll_paths():
+    """Windows 上让 faster-whisper 找到 pip 安装的 NVIDIA 运行库（cuBLAS / cuDNN）。
+
+    pip 装的 nvidia-cublas-cu12、nvidia-cudnn-cu12 会把 DLL 放在
+    site-packages/nvidia/<库>/bin 里，但系统默认不会去那里找，必须手动加进搜索路径。
+    """
+    if os.name != "nt":
+        return []
+    added = []
+    for base in sys.path:
+        nvidia = Path(base) / "nvidia"
+        if not nvidia.is_dir():
+            continue
+        for bin_dir in nvidia.glob("*/bin"):
+            path = str(bin_dir)
+            try:
+                os.add_dll_directory(path)
+            except (OSError, AttributeError):
+                pass
+            os.environ["PATH"] = path + os.pathsep + os.environ.get("PATH", "")
+            added.append(path)
+    return added
+
+
 class LocalASR:
-    """本地识别（faster-whisper）。显卡不够会自动退回 CPU。"""
+    """本地识别（faster-whisper）。显卡用不了会自动退回 CPU。"""
 
     def __init__(self, model_size: str, device: str, language: str):
+        add_cuda_dll_paths()
         from faster_whisper import WhisperModel
 
         self._WhisperModel = WhisperModel
         self.model_size = model_size
         self.language = language
         self.model = None
+        self.device = ""
+        self.errors = []
         tries = []
         if device in ("auto", "cuda"):
-            tries.append(("cuda", "int8"))
-        if device in ("auto", "cpu"):
-            tries.append(("cpu", "int8"))
-        last_error = None
-        for dev, compute in tries:
+            tries.append("cuda")
+        if device in ("auto", "cpu", "cuda"):
+            tries.append("cpu")  # 显卡失败时的退路
+        for dev in tries:
             try:
-                self.model = WhisperModel(model_size, device=dev, compute_type=compute)
-                self.device = dev
+                self._load(dev)
+                # 先空跑一次：既能预热（第一句字幕不会特别慢），
+                # 也能提前发现"能加载但一识别就缺库"的问题
+                self._run(np.zeros(RATE, dtype=np.float32), "")
                 break
             except Exception as e:  # 缺 CUDA 库、显存不足等
-                last_error = e
+                self.errors.append(f"{dev}: {e}")
+                self.model = None
         if self.model is None:
-            raise RuntimeError(f"本地模型加载失败：{last_error}")
+            raise RuntimeError("本地模型加载失败：" + " | ".join(self.errors))
+
+    def _load(self, dev):
+        self.model = self._WhisperModel(
+            self.model_size,
+            device=dev,
+            compute_type="int8",
+            download_root=str(MODELS_DIR),  # 模型放在项目文件夹里，不占 C 盘
+        )
+        self.device = dev
 
     def _run(self, audio, prompt):
         segments, _ = self.model.transcribe(
@@ -107,12 +151,12 @@ class LocalASR:
     def transcribe(self, audio: np.ndarray, prompt: str = "") -> str:
         try:
             return self._run(audio, prompt)
-        except Exception:
+        except Exception as e:
             if self.device != "cuda":
                 raise
-            # 显卡模式在真正识别时才发现缺 cublas/cudnn 等库：换成 CPU 继续
-            self.model = self._WhisperModel(self.model_size, device="cpu", compute_type="int8")
-            self.device = "cpu"
+            # 显卡中途出问题（比如显存被游戏占满）：换成 CPU 继续
+            self.errors.append(f"cuda: {e}")
+            self._load("cpu")
             return self._run(audio, prompt)
 
 

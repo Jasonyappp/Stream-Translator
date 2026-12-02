@@ -76,27 +76,24 @@ Groq 免费版的主要限制（以 [官方页面](https://console.groq.com/docs
 
 想让字幕出得更快，可以把 `.env` 里的 `MIN_REQUEST_INTERVAL` 改小（比如 4），代价是每天能免费看的时间变短。
 
-## 五、本地识别（可选）
+## 五、本地识别（更快，推荐有 NVIDIA 显卡的电脑）
 
-不想依赖网络识别，可以在自己电脑上跑 Whisper：
+识别放在自己电脑上跑：**没有次数限制，不用排队，字幕延迟约 2～3 秒**。翻译仍然走免费 API。
 
-```
-.venv\Scripts\python -m pip install -r requirements-local.txt
-```
+**安装：双击 `install_local.bat`**，它会：
+1. 下载 faster-whisper 和 NVIDIA 显卡运行库（约 1～2 GB，只下载一次）
+2. 自动把 `.env` 改成本地识别（API Key 等其他设置不动）
+3. 下载 small 模型（约 500 MB）到项目里的 `models` 文件夹，不占 C 盘
+4. 测试显卡能不能用、识别速度如何
 
-然后在 `.env` 里改：
-```
-ASR_BACKEND=local
-LOCAL_MODEL=small
-LOCAL_DEVICE=cpu
-```
+看到 `✔ 正在用显卡识别` 就成功了，之后照常双击 `start_no_console.bat`。
 
-- 第一次启动会自动下载模型（small 约 500MB）
-- `small` 在 CPU 上就能跑，延迟比云端多几秒，准确度也低一些
-- 显卡是 GTX 1650 4G 这一级的话，可以试 `LOCAL_DEVICE=cuda` + `LOCAL_MODEL=medium`，
-  但需要额外放 CUDA 12 的 cuBLAS / cuDNN 9 库，参考 [faster-whisper 的说明](https://github.com/SYSTRAN/faster-whisper#gpu)。
-  缺库时程序会自动退回 CPU，不会崩溃
-- 翻译仍然走 API
+说明：
+- 默认 small 模型，GTX 1650 4G 这一级显卡就够用；想更准可以在 `.env` 里改 `LOCAL_MODEL=medium`（更慢、显存约 2 GB）
+- 显卡用不了（缺库、显存被游戏占满）时会自动改用 CPU，不会崩溃
+- 一边打游戏一边用，游戏可能掉帧
+- 想换回云端识别：把 `.env` 里的 `ASR_BACKEND=local` 改回 `ASR_BACKEND=groq`
+- 本地模式下每 2 秒最多翻译一次（翻译免费额度每分钟 30 次），可用 `LOCAL_MIN_INTERVAL` 调整
 
 ## 六、全部设置
 
@@ -125,6 +122,8 @@ LOCAL_DEVICE=cpu
 main.py                         启动入口
 start.bat / start_no_console.bat  启动（带 / 不带控制台窗口）
 install.bat                     一键安装
+install_local.bat               安装本地识别（显卡）
+tools/setup_local.py            本地识别的设置和测试
 stream_translator/
   config.py                     读取 .env
   audio_capture.py              录制电脑声音

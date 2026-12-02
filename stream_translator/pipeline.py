@@ -20,8 +20,10 @@ class Pipeline:
         self._stop = threading.Event()
         self._last_request = 0.0
         self._prompt = ""
-        # 本地识别没有频率限制
-        self.min_interval = cfg.min_request_interval if cfg.asr_backend == "groq" else 0.0
+        # 本地识别没有次数限制，只需照顾翻译模型每分钟 30 次的上限（2 秒一次）
+        self.min_interval = (
+            cfg.min_request_interval if cfg.asr_backend == "groq" else cfg.local_min_interval
+        )
 
     def add_segment(self, audio: np.ndarray):
         self.segments.put(audio)

@@ -1,3 +1,6 @@
-# 只有想用本地识别（ASR_BACKEND=local）时才需要安装
+# 本地识别（ASR_BACKEND=local）需要的额外依赖。双击 install_local.bat 会自动安装
 -r requirements.txt
-faster-whisper>=1.0
+faster-whisper>=1.1
+# 让显卡跑 Whisper 的 NVIDIA 运行库（CUDA 12 / cuDNN 9），不用另外装完整的 CUDA
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
