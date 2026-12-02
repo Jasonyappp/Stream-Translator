@@ -66,6 +66,8 @@ class Config:
     font_size: int = field(default_factory=lambda: int(_get("FONT_SIZE", "22")))
     window_alpha: float = field(default_factory=lambda: float(_get("WINDOW_ALPHA", "0.85")))
     window_width: int = field(default_factory=lambda: int(_get("WINDOW_WIDTH", "900")))
+    # none = 无框，只有带描边的文字；box = 黑色半透明背景框
+    background: str = field(default_factory=lambda: _get("BACKGROUND", "none").lower())
     show_original: bool = field(default_factory=lambda: _bool("SHOW_ORIGINAL", True))
     history_lines: int = field(default_factory=lambda: int(_get("HISTORY_LINES", "2")))
 
