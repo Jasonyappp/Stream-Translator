@@ -201,9 +201,21 @@ class Overlay:
         self.root.after(50, self._poll)
 
     def close(self):
+        # 先收起右键菜单、立刻隐藏字幕，等菜单的点击事件处理完再真正销毁，
+        # 否则 Windows 上可能残留一个空白的菜单框
+        try:
+            self.menu.unpost()
+            self.root.grab_release()
+            self.root.withdraw()
+        except tk.TclError:
+            pass
+        self.root.after(50, self._finish)
+
+    def _finish(self):
         try:
             self.on_close()
         finally:
+            self.root.quit()
             self.root.destroy()
 
     def run(self):

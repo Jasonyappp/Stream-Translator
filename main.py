@@ -7,6 +7,7 @@
     python main.py --test          不开字幕窗，只测试 API Key 能不能用
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -123,6 +124,11 @@ def main():
         print(f"本地识别运行在：{asr.device}")
     pipeline.start()
     overlay.run()
+    # 字幕窗关掉后直接结束整个进程：录音线程可能卡在等待声音数据，
+    # 正常退出会被它拖住，导致程序挂在后台、留下空白窗口
+    print("已退出")
+    sys.stdout.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":
