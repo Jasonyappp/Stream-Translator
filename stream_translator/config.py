@@ -33,7 +33,7 @@ class Config:
     source_lang: str = field(default_factory=lambda: _get("SOURCE_LANG", "ja"))
     # 两次云端识别请求之间至少隔几秒（免费额度每分钟 20 次）
     min_request_interval: float = field(
-        default_factory=lambda: float(_get("MIN_REQUEST_INTERVAL", "4"))
+        default_factory=lambda: float(_get("MIN_REQUEST_INTERVAL", "6"))
     )
 
     # ---- 本地识别（ASR_BACKEND=local 时用）----

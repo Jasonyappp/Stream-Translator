@@ -116,7 +116,38 @@ class LocalASR:
             return self._run(audio, prompt)
 
 
+class FallbackASR:
+    """先用 Groq；免费次数用完（429）时，如果装了本地识别就自动切过去。"""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.cloud = GroqASR(cfg.groq_api_key, cfg.asr_model, cfg.source_lang)
+        self.local = None
+        self.using_local = False
+
+    @staticmethod
+    def local_available() -> bool:
+        try:
+            import faster_whisper  # noqa: F401
+
+            return True
+        except ImportError:
+            return False
+
+    def transcribe(self, audio: np.ndarray, prompt: str = "") -> str:
+        if not self.using_local:
+            try:
+                return self.cloud.transcribe(audio, prompt)
+            except Exception as e:
+                if getattr(e, "status_code", None) != 429 or not self.local_available():
+                    raise
+                self.local = LocalASR(self.cfg.local_model, self.cfg.local_device,
+                                      self.cfg.source_lang)
+                self.using_local = True
+        return self.local.transcribe(audio, prompt)
+
+
 def build_asr(cfg):
     if cfg.asr_backend == "local":
         return LocalASR(cfg.local_model, cfg.local_device, cfg.source_lang)
-    return GroqASR(cfg.groq_api_key, cfg.asr_model, cfg.source_lang)
+    return FallbackASR(cfg)

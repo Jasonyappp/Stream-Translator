@@ -3,15 +3,18 @@ import re
 import time
 from collections import deque
 
-SYSTEM_PROMPT = """你是 VTuber 直播的实时字幕翻译。把用户给出的{src}直播语音识别文本翻译成自然、口语化的{tgt}。
-要求：
-- 只输出译文本身，不要解释、不要加引号、不要输出原文。
-- 保留主播的语气和情绪（撒娇、吐槽、惊叫等），语气词可以意译。
-- 识别文本可能有错字或断句不完整，按上下文合理猜测，不要指出错误。
-- 人名、游戏名等专有名词按圈内常用译名处理，不确定就保留原文。
-- 如果内容只是无意义的声音（笑声、咳嗽等），输出"（笑）"之类的简短标注。"""
+# 提示词尽量短：免费额度按 token 计算，每句都会带上它
+SYSTEM_PROMPT = """把{src}直播语音识别文本译成口语化的{tgt}。只输出译文；保留语气；识别错字按上下文猜；专有名词用常见译名，不确定就保留原文。"""
 
 LANG_NAMES = {"ja": "日语", "en": "英语", "zh": "中文", "ko": "韩语"}
+
+
+def google_code(target_lang: str) -> str:
+    if "繁" in target_lang:
+        return "zh-TW"
+    if "中" in target_lang:
+        return "zh-CN"
+    return {"英语": "en", "日语": "ja", "韩语": "ko"}.get(target_lang, target_lang)
 
 
 def strip_reasoning(text: str) -> str:
@@ -20,12 +23,14 @@ def strip_reasoning(text: str) -> str:
 
 
 class Translator:
-    def __init__(self, base_url, api_key, models, source_lang, target_lang, context_lines=3):
+    def __init__(self, base_url, api_key, models, source_lang, target_lang, context_lines=2):
         from openai import OpenAI
 
         self.client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=20)
         self.models = list(models)
         self.cooldown = {}  # 模型 -> 可以再次使用的时间戳
+        self.source_lang = source_lang
+        self.google_target = google_code(target_lang)
         self.system = SYSTEM_PROMPT.format(
             src=LANG_NAMES.get(source_lang, source_lang), tgt=target_lang
         )
@@ -36,14 +41,13 @@ class Translator:
     def _messages(self, text):
         msgs = [{"role": "system", "content": self.system}]
         if self.context:
-            ctx = "\n".join(f"{s} => {t}" for s, t in self.context)
-            msgs.append({"role": "user", "content": f"（前文参考，不用翻译）\n{ctx}"})
-            msgs.append({"role": "assistant", "content": "好的。"})
+            ctx = " / ".join(s for s, _ in self.context)
+            msgs.append({"role": "system", "content": f"前文（不用翻译）：{ctx}"})
         msgs.append({"role": "user", "content": text})
         return msgs
 
     def _call(self, model, text):
-        kwargs = dict(model=model, messages=self._messages(text), temperature=0.3, max_tokens=300)
+        kwargs = dict(model=model, messages=self._messages(text), temperature=0.3, max_tokens=200)
         if model in self.no_reasoning_param:
             pass
         elif "gpt-oss" in model:
@@ -82,4 +86,17 @@ class Translator:
                 # 429 = 额度/频率用完；冷却一段时间后再试这个模型
                 self.cooldown[model] = now + (300 if status == 429 else 30)
                 errors.append(f"{model}: {status or type(e).__name__}")
-        raise RuntimeError("所有翻译模型都失败了 → " + "; ".join(errors or ["全部在冷却中"]))
+        # 保底：所有大模型额度都用完时，用免费的谷歌翻译（质量一般，但不限次数）
+        try:
+            out = self._google(text)
+            if out:
+                self.last_model = "google"
+                return out
+        except Exception as e:
+            errors.append(f"google: {type(e).__name__}")
+        raise RuntimeError("所有翻译方式都失败了 → " + "; ".join(errors))
+
+    def _google(self, text: str) -> str:
+        from deep_translator import GoogleTranslator
+
+        return GoogleTranslator(source=self.source_lang, target=self.google_target).translate(text)

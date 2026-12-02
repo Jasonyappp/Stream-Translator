@@ -66,6 +66,13 @@ class Pipeline:
             try:
                 translated = self.translator.translate(text)
                 self.on_result(text, translated)
+                notes = []
+                if getattr(self.asr, "using_local", False):
+                    notes.append("识别：Groq 次数已用完，正在用本地识别")
+                if self.translator.last_model == "google":
+                    notes.append("翻译：免费大模型额度已用完，正在用谷歌翻译保底")
+                if notes:
+                    self.on_status("；".join(notes))
             except Exception as e:
                 self.on_result(text, "")
                 self.on_status(f"翻译出错：{_short(e)}")
